@@ -1,0 +1,1424 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>海上丝绸之路 · 波兰球远航</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; font-family:"Noto Sans SC","Microsoft YaHei",sans-serif; background:#0b2a3f; }
+  #game { position:fixed; inset:0; }
+  canvas { display:block; }
+
+  /* 顶部状态栏 */
+  #hud { position:fixed; top:12px; left:12px; right:12px; display:flex; gap:10px; flex-wrap:wrap; z-index:10; pointer-events:none; }
+  .chip { background:rgba(8,32,48,.78); color:#eaf6ff; border:1px solid rgba(120,200,255,.35); border-radius:10px; padding:8px 14px; font-size:14px; backdrop-filter:blur(6px); }
+  .chip b { color:#ffd76a; }
+  .chip .em { color:#9fe0ff; }
+
+  /* 小地图 */
+  #mapWrap { position:fixed; right:12px; bottom:12px; z-index:10; background:rgba(8,32,48,.78); border:1px solid rgba(120,200,255,.35); border-radius:12px; padding:8px; }
+  #minimap { display:block; background:#123b55; border-radius:8px; }
+
+  /* 操作提示 */
+  #hint { position:fixed; left:12px; bottom:12px; z-index:10; color:#eaf6ff; background:rgba(8,32,48,.78); border:1px solid rgba(120,200,255,.35); border-radius:10px; padding:10px 14px; font-size:13px; line-height:1.8; }
+  #hint kbd { background:#1d5575; border-radius:4px; padding:1px 6px; font-family:inherit; }
+
+  /* 靠近港口提示 */
+  #nearPrompt { position:fixed; left:50%; bottom:90px; transform:translateX(-50%); z-index:11; color:#fff; background:rgba(20,60,80,.9); border:1px solid #ffd76a; border-radius:12px; padding:12px 22px; font-size:15px; display:none; }
+  #nearPrompt b { color:#ffd76a; }
+
+  /* 港口面板 */
+  #portPanel { position:fixed; inset:0; z-index:20; align-items:center; justify-content:center; background:rgba(4,18,28,.6); }
+  .panel { width:min(720px,92vw); max-height:86vh; overflow:auto; background:linear-gradient(160deg,#103449,#0a2536); border:1px solid rgba(140,210,255,.4); border-radius:18px; padding:22px; color:#eaf6ff; box-shadow:0 20px 60px rgba(0,0,0,.5); }
+  .panel h2 { font-size:22px; margin-bottom:4px; }
+  .panel .sub { color:#9fcbe0; font-size:13px; margin-bottom:14px; }
+  .rel { display:inline-block; background:#1d5575; border-radius:8px; padding:3px 10px; font-size:13px; margin-left:8px; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media(max-width:640px){ .cols{grid-template-columns:1fr;} }
+  .col h3 { font-size:15px; color:#ffd76a; margin-bottom:8px; border-bottom:1px solid rgba(140,210,255,.25); padding-bottom:6px; }
+  .item { display:flex; align-items:center; justify-content:space-between; gap:8px; background:rgba(255,255,255,.06); border-radius:10px; padding:9px 12px; margin-bottom:8px; font-size:14px; }
+  .item .info { display:flex; align-items:center; gap:8px; }
+  .item .price { color:#9fe0ff; font-size:13px; }
+  button { cursor:pointer; border:none; border-radius:8px; padding:7px 13px; font-size:13px; font-family:inherit; background:#2b7da6; color:#fff; }
+  button:hover { background:#3897c6; }
+  button:disabled { background:#44575f; cursor:not-allowed; opacity:.6; }
+  button.gold { background:#b8860b; }
+  button.gold:hover { background:#d4a017; }
+  .rowBtns { display:flex; gap:10px; margin-top:14px; flex-wrap:wrap; }
+  .closeBtn { background:#55707d; }
+  .empty { color:#7fa8bd; font-size:13px; padding:8px 0; }
+
+  /* 历史简介弹窗 */
+  #loreModal { position:fixed; inset:0; z-index:30; align-items:center; justify-content:center; background:rgba(4,18,28,.7); }
+  .lore-panel { width:min(620px,92vw); }
+  .loreSec { margin-top:14px; }
+  .loreSec h3 { font-size:15px; color:#ffd76a; margin-bottom:6px; }
+  .loreSec p { font-size:14px; line-height:1.9; color:#dceef7; }
+
+  /* 受击红闪 */
+  #hitFlash { position:fixed; inset:0; z-index:15; background:radial-gradient(transparent 35%, rgba(200,0,0,.5)); opacity:0; pointer-events:none; transition:opacity .25s; }
+  #hitFlash.on { opacity:1; }
+
+  /* 升级面板条目 */
+  .upgrade { display:flex; align-items:center; justify-content:space-between; background:rgba(255,255,255,.06); border-radius:10px; padding:11px 12px; margin-bottom:10px; }
+  .upgrade .t { font-size:14px; }
+  .upgrade .d { font-size:12px; color:#9fcbe0; margin-top:3px; }
+
+  /* toast */
+  #toast { position:fixed; top:80px; left:50%; transform:translateX(-50%); z-index:30; display:flex; flex-direction:column; gap:8px; align-items:center; }
+  .tmsg { background:rgba(16,52,73,.95); border:1px solid #ffd76a; color:#fff; border-radius:10px; padding:10px 18px; font-size:14px; animation:fade 3s forwards; }
+  @keyframes fade { 0%{opacity:0; transform:translateY(-10px);} 10%{opacity:1; transform:translateY(0);} 80%{opacity:1;} 100%{opacity:0;} }
+
+  /* 开始 / 胜利覆盖层 */
+  #overlay { position:fixed; inset:0; z-index:40; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at 50% 30%,#14506e,#061a28); color:#eaf6ff; }
+  .intro { max-width:640px; text-align:center; padding:30px; }
+  .intro h1 { font-size:34px; margin-bottom:12px; color:#ffd76a; }
+  .intro p { font-size:15px; line-height:1.9; color:#cfe8f5; margin-bottom:10px; }
+  .intro .rules { text-align:left; background:rgba(255,255,255,.06); border-radius:14px; padding:16px 20px; margin:18px 0; font-size:14px; line-height:1.9; }
+  #startBtn { font-size:18px; padding:12px 34px; background:#b8860b; border-radius:12px; }
+  #startBtn:hover { background:#d4a017; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+
+<!-- 顶部HUD -->
+<div id="hud">
+  <div class="chip">💰 金币 <b id="hudGold">500</b></div>
+  <div class="chip">📦 货舱 <b id="hudCargo">0/10</b></div>
+  <div class="chip">⛵ 航速 <span class="em" id="hudSpeed">1.0</span> 节</div>
+  <div class="chip">❤️ 血量 <b id="hudHp">100</b>/100</div>
+  <div class="chip">🗡️ 武器 <span class="em" id="hudWeapon">短刀</span></div>
+  <div class="chip">🗺️ 已发现 <b id="hudFound">0</b>/24</div>
+  <div class="chip">🤝 建交 <b id="hudFriend">0</b>/24</div>
+  <div class="chip">🚩 旗帜 <b id="hudFlags">0</b></div>
+</div>
+
+<div id="hint">
+  <kbd>W</kbd>/<kbd>↑</kbd> 前进　<kbd>S</kbd>/<kbd>↓</kbd> 减速　<kbd>A</kbd><kbd>D</kbd> 转向　<kbd>J</kbd> 开火　<kbd>E</kbd> 靠港互动<br>
+  ⚠️ 紫环漩涡 / 灰礁暗礁 靠近扣血，黄滩浅滩 驶入即搁浅，注意绕行
+</div>
+
+<div id="nearPrompt"></div>
+<div id="hitFlash"></div>
+
+<div id="mapWrap"><canvas id="minimap" width="180" height="180"></canvas></div>
+
+<div id="toast"></div>
+
+<!-- 港口面板 -->
+<div id="portPanel" class="hidden">
+  <div class="panel">
+    <h2 id="pName">国家</h2>
+    <div class="sub" id="pDesc"></div>
+    <div class="sub">关系：<span class="rel" id="pRel">陌生</span></div>
+    <div class="cols">
+      <div class="col">
+        <h3>🛒 本地收购 / 可买入</h3>
+        <div id="buyList"></div>
+      </div>
+      <div class="col">
+        <h3>🎒 船上货物（可卖出）</h3>
+        <div id="sellList"></div>
+      </div>
+    </div>
+    <div class="rowBtns" id="extraBtns"></div>
+    <div class="rowBtns">
+      <button class="closeBtn" id="closePort">离开港口</button>
+    </div>
+  </div>
+</div>
+
+<!-- 中国货物历史简介弹窗 -->
+<div id="loreModal" class="hidden">
+  <div class="panel lore-panel">
+    <h2 id="loreTitle"></h2>
+    <div class="loreSec">
+      <h3>📜 历史渊源</h3>
+      <p id="loreOrigin"></p>
+    </div>
+    <div class="loreSec">
+      <h3>🛠️ 制作方法</h3>
+      <p id="loreCraft"></p>
+    </div>
+    <div class="rowBtns">
+      <button class="closeBtn" id="closeLore">继续航行</button>
+    </div>
+  </div>
+</div>
+
+<!-- 开始覆盖层 -->
+<div id="overlay">
+  <div class="intro">
+    <h1>🐉 海上丝绸之路 · 波兰球远航</h1>
+    <p>你是 <b>中国球</b>，驾驶商船从广州出发，沿南海—印度洋—阿拉伯海—东非航线探索未知的港口。</p>
+    <div class="rules">
+      ⛵ <b>探索</b>：驾船在海域航行，靠近灰色迷雾中的国家球即可发现它。<br>
+      🤝 <b>文化交流</b>：赠送礼物增进关系，关系越好，买卖越划算。<br>
+      📦 <b>贸易</b>：把丝绸、瓷器、茶叶销往海外；收购香料、宝石、乳香等特产运回广州获利。<br>
+      ⬆️ <b>升级</b>：回到广州港可扩建货舱、提升航速。<br>
+      ⚠️ <b>险滩暗礁</b>：漩涡、暗礁靠近会损伤船体；浅滩一旦驶入即搁浅沉船，危险不会标注在地图上，需留心海面。<br>
+      🏝️ <b>无人岛</b>：海域中散布无名荒岛，可能藏有宝箱；在母港购置旗帜即可殖民，殖民地可半价补给货物并免费休整。<br>
+      🏆 <b>目标</b>：发现全部 24 个港口，并与更多国家建立友好联系。
+    </div>
+    <button id="startBtn">扬帆起航 ⛵</button>
+  </div>
+</div>
+
+<script type="module">
+// 多 CDN 回退加载 three.js
+async function loadTHREE(){
+  const urls = [
+    'https://unpkg.com/three@0.160.0/build/three.module.js',
+    'https://fastly.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.js'
+  ];
+  let lastErr;
+  for(const u of urls){
+    try { return await import(u); }
+    catch(e){ lastErr = e; console.warn('three.js 源加载失败：', u, e); }
+  }
+  throw lastErr;
+}
+const THREE = await loadTHREE().catch(err => {
+  document.querySelector('.intro').innerHTML = '<h1>⚠️ 引擎加载失败</h1><p>3D 引擎 three.js 未能从网络加载，请检查网络连接后刷新重试。</p>';
+  throw err;
+});
+
+/* ======================= 国家数据 ======================= */
+// goods: 港口特产
+const COUNTRIES = [
+  { id:'vn', name:'越南', lon:106.68, lat:20.86, goods:{g:'pepper', name:'胡椒', emoji:'🌶️', price:70},  desc:'海防港，南海西岸的稻米与香料之国。' },
+  { id:'kh', name:'柬埔寨', lon:103.50, lat:10.63, goods:{g:'gem',    name:'红宝石', emoji:'🔴', price:150}, desc:'西哈努克港，吴哥窟所在，盛产红色宝石。' },
+  { id:'th', name:'泰国', lon:100.50, lat:13.76, goods:{g:'teak',    name:'柚木',   emoji:'🪵', price:85},  desc:'曼谷港，暹罗故地，优质柚木远销海外。' },
+  { id:'my', name:'马来西亚', lon:102.25, lat:2.20, goods:{g:'tin',   name:'锡矿石', emoji:'⚙️', price:95},  desc:'马六甲海峡，锡矿与东西方贸易繁盛。' },
+  { id:'sg', name:'新加坡', lon:103.82, lat:1.35, goods:{g:'rubber', name:'橡胶',   emoji:'🟫', price:80},  desc:'海峡咽喉，东西方商船交汇之地。' },
+  { id:'id', name:'印度尼西亚', lon:106.85, lat:-6.21, goods:{g:'clove', name:'丁香', emoji:'🌼', price:110}, desc:'雅加达港，万岛之国，香料群岛的核心。' },
+  { id:'bn', name:'文莱', lon:114.94, lat:4.94, goods:{g:'amber',    name:'琥珀',   emoji:'🟠', price:130}, desc:'斯里巴加湾港，婆罗洲北岸，出产珍贵琥珀。' },
+  { id:'ph', name:'菲律宾', lon:120.98, lat:14.60, goods:{g:'pearl',  name:'珍珠',   emoji:'⚪', price:140}, desc:'马尼拉港，群岛环绕，南海珍珠闻名。' },
+  { id:'mm', name:'缅甸', lon:96.16, lat:16.87, goods:{g:'jade',     name:'翡翠',   emoji:'💚', price:160}, desc:'仰光港，伊洛瓦底江口，翡翠之乡。' },
+  { id:'lk', name:'斯里兰卡', lon:79.86, lat:6.93, goods:{g:'ceylon', name:'锡兰红茶', emoji:'🍂', price:90}, desc:'科伦坡港，印度洋明珠，红茶与宝石产地。' },
+  { id:'in', name:'印度', lon:80.27, lat:13.08, goods:{g:'cotton',   name:'棉织品', emoji:'🧵', price:75},  desc:'金奈港，次大陆文明古国，棉纺与香料集散。' },
+  { id:'bd', name:'孟加拉国', lon:91.80, lat:22.32, goods:{g:'jute',    name:'黄麻',   emoji:'🟨', price:65},  desc:'吉大港，恒河三角洲，黄麻品质优良。' },
+  { id:'pk', name:'巴基斯坦', lon:67.03, lat:24.86, goods:{g:'cloth',  name:'印花棉布', emoji:'🎨', price:80}, desc:'卡拉奇港，阿拉伯海沿岸，棉布与香料港口。' },
+  { id:'ir', name:'伊朗', lon:56.28, lat:27.18, goods:{g:'carpet',   name:'波斯地毯', emoji:'🧶', price:180}, desc:'阿巴斯港，波斯故地，地毯与藏红花驰名。' },
+  { id:'om', name:'阿曼', lon:58.41, lat:23.59, goods:{g:'frankincense', name:'乳香', emoji:'🕯️', price:120}, desc:'马斯喀特港，阿拉伯海南岸，乳香之路起点。' },
+  { id:'ye', name:'也门', lon:45.03, lat:12.78, goods:{g:'coffee',   name:'咖啡豆', emoji:'☕', price:100}, desc:'亚丁港，世界最早的咖啡产地之一。' },
+  { id:'sa', name:'沙特阿拉伯', lon:39.19, lat:21.49, goods:{g:'date',  name:'椰枣',   emoji:'🫒', price:55},  desc:'吉达港，红海之滨，绿洲椰枣甘甜。' },
+  { id:'qa', name:'卡塔尔', lon:51.53, lat:25.29, goods:{g:'pearl2',  name:'海湾珍珠', emoji:'🐚', price:150}, desc:'多哈港，波斯湾西岸，采珠传统悠久。' },
+  { id:'kw', name:'科威特', lon:47.98, lat:29.38, goods:{g:'spice',   name:'混合香料', emoji:'🧂', price:85}, desc:'科威特城港，海湾北部，香料中转繁忙。' },
+  { id:'bh', name:'巴林', lon:50.58, lat:26.23, goods:{g:'pearl3',  name:'海水珍珠', emoji:'⚪', price:145}, desc:'麦纳麦港，波斯湾岛国，珍珠贸易兴盛。' },
+  { id:'ae', name:'阿联酋', lon:55.27, lat:25.20, goods:{g:'perfume', name:'香精',   emoji:'🌸', price:135}, desc:'迪拜港，海湾枢纽，香料与香精汇集。' },
+  { id:'so', name:'索马里', lon:45.34, lat:2.04, goods:{g:'myrrh',    name:'没药',   emoji:'🟤', price:115}, desc:'摩加迪沙港，非洲之角，乳香没药产地。' },
+  { id:'ke', name:'肯尼亚', lon:39.67, lat:-4.05, goods:{g:'coffee2', name:'非洲咖啡', emoji:'🫘', price:95},  desc:'蒙巴萨港，东非海岸，高原咖啡风味醇厚。' },
+  { id:'tz', name:'坦桑尼亚', lon:39.28, lat:-6.82, goods:{g:'clove2', name:'丁香蕾', emoji:'🌿', price:105}, desc:'达累斯萨拉姆港，桑给巴尔丁香集散地。' },
+  { id:'mz', name:'莫桑比克', lon:32.58, lat:-25.97, goods:{g:'shell',  name:'贝壳工艺品', emoji:'🐌', price:70}, desc:'马普托港，东南非海岸，贝壳与海产品丰富。' },
+];
+
+// 中国出口货物
+const CN_GOODS = [
+  { g:'silk',     name:'丝绸', emoji:'🎀', price:120 },
+  { g:'porcelain',name:'瓷器', emoji:'🏺', price:90  },
+  { g:'tea',      name:'茶叶', emoji:'🍵', price:60  },
+];
+
+// 中国货物的历史渊源与制作方法（卖出时弹出）
+const CN_LORE = {
+  silk: {
+    title:'🎀 丝绸',
+    origin:'相传黄帝元妃嫘祖教民养蚕缫丝，中国丝织史已逾五千年。汉代以后，丝绸沿陆上与海上丝绸之路远销中亚、阿拉伯乃至罗马帝国，被西方誉为“东方绚丽的云”，罗马贵族曾以等重黄金换取。在海上丝路中，丝绸是广州、泉州等港出口的头号大宗商品。',
+    craft:'春蚕结茧后，先煮茧抽丝（缫丝），再将多根丝缕并合捻线；随后以经线、纬线交织成坯绸（平纹、斜纹、缎纹等组织），最后经炼丝脱胶、染色、印花或刺绣，方成一匹华美的绸缎，前后需数十道工序。'
+  },
+  porcelain: {
+    title:'🏺 瓷器',
+    origin:'原始青瓷可追溯至商周，成熟青瓷诞生于东汉越窑；唐宋以来越窑青瓷、邢窑白瓷、景德镇青白瓷名扬天下。宋元时期瓷器大量由海港外销，远达东南亚、阿拉伯半岛与东非海岸，英文“china”即与瓷器同名，海上丝路也因此被称为“陶瓷之路”。',
+    craft:'精选高岭土，经揉泥排气后拉坯或模制成型，修坯晾干后先素烧；再施釉料，入窑以摄氏一千二百度以上高温烧成，最后按需进行釉下或釉上彩绘，并二次低温烤花，方成光洁莹润的瓷器。'
+  },
+  tea: {
+    title:'🍵 茶叶',
+    origin:'茶发源于中国西南，相传神农氏尝百草得茶而解之；唐代陆羽著《茶经》，饮茶之风遍及全国。唐宋以降，茶叶经海港外销至南洋与阿拉伯世界；明清时期，武夷、安溪等地茶叶经海路远销欧洲，成为丝绸之路上与丝绸、瓷器并列的重要商品。',
+    craft:'采摘鲜嫩茶青后摊青萎凋，再经杀青（炒青或蒸青）锁住茶香，随后揉捻成形、干燥成品。绿茶不发酵，乌龙茶半发酵，红茶则经完全发酵，因发酵程度不同，工艺与风味各异。'
+  }
+};
+
+// 关系等级
+const REL_NAMES = ['陌生','相识','友好','亲密'];
+
+// 海盗类型：血量 / 单次伤害 / 赏金区间 / 体色 / 体型 / 名称
+const PIRATE_TYPES = {
+  pirate:  { hp:50,  dmg:8,  reward:[80,140],  color:0x181818, scale:1.0,  name:'海盗船' },
+  armored: { hp:150, dmg:15, reward:[200,320], color:0x3a4046, scale:1.2,  name:'装甲海盗船' },
+  boss:    { hp:300, dmg:25, reward:[400,600], color:0x2b0f12, scale:1.45, name:'海盗首领船' },
+};
+
+// 武器军备（母港升级）：名称 / 伤害 / 升级费用
+const WEAPONS = [
+  { name:'短刀',     dmg:15, cost:0   },
+  { name:'猎弓',     dmg:25, cost:200 },
+  { name:'火铳',     dmg:40, cost:400 },
+  { name:'舰载火炮', dmg:60, cost:700 },
+];
+
+// 回血费用（海外交往港口）
+const HEAL_COST = 50;
+
+// 海域危险事件：漩涡 / 暗礁（靠近扣血，带冷却）/ 浅滩（搁浅即死，回母港）
+const HAZARD_CFG = {
+  vortex: { dmg:10, radius:4.2, cd:1.3, name:'漩涡' },
+  reef:   { dmg:15, radius:3.6, cd:1.3, name:'暗礁' },
+  shoal:  { dmg:0,  radius:5.2, cd:0,   name:'浅滩' },
+};
+const HAZARD_COUNT = { vortex:8, reef:11, shoal:9 };
+let hazards = [];
+
+// 无人岛与殖民
+const ISLAND_COUNT = 8;
+const CHEST_CHANCE = 0.6;
+const FLAG_COST = 300;
+let islands = [];
+let currentIsland = null;
+
+/* ======================= 玩家状态 ======================= */
+const player = {
+  gold: 500,
+  cargo: { silk:2, porcelain:2, tea:2 },
+  cargoMax: 10,
+  speedLevel: 1,
+  hp: 100,
+  maxHp: 100,
+  weaponLevel: 0,
+  discovered: {},
+  relation: {}, // id -> 0..3
+  visited: {},
+  flags: 0, // 殖民地旗帜
+};
+
+// 世界坐标映射
+const SCALE = 8;
+function lonLatToXZ(lon, lat){
+  return { x:(lon-100)*SCALE, z:(25-lat)*SCALE };
+}
+const CN_HOME = lonLatToXZ(113.3, 23.1); // 广州起点
+
+/* ======================= Three.js 场景 ======================= */
+let scene, camera, renderer, seaMesh, ship, clock;
+const portNodes = []; // { country, group, ball, eyes, pos }
+let keys = {};
+let heading = 0;      // 船朝向（弧度）
+let vel = 0;
+let currentPort = null;
+let started = false;
+
+// 战斗运行时状态
+let pirates = [];
+let projectiles = [];
+let encounterTimer = 20;
+let fireCd = 0;
+let invincible = 0;
+let sunk = false;
+
+const WORLD = { minLon:30, maxLon:125, minLat:-30, maxLat:30 };
+
+init();
+animate();
+
+function init(){
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x87c8e8);
+  scene.fog = new THREE.Fog(0x87c8e8, 80, 260);
+
+  camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 600);
+  camera.position.set(CN_HOME.x, 16, CN_HOME.z+14);
+
+  renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  document.getElementById('game').appendChild(renderer.domElement);
+
+  // 灯光
+  const sun = new THREE.DirectionalLight(0xfff2d8, 1.4);
+  sun.position.set(60, 80, 30);
+  sun.castShadow = true;
+  scene.add(sun);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const hemi = new THREE.HemisphereLight(0xbfe6ff, 0x2a5a70, 0.5);
+  scene.add(hemi);
+
+  // 海面
+  const seaGeo = new THREE.PlaneGeometry(1200, 1200, 80, 80);
+  seaGeo.rotateX(-Math.PI/2);
+  seaMesh = new THREE.Mesh(seaGeo, new THREE.MeshStandardMaterial({ color:0x2e86b8, roughness:0.6, metalness:0.1, transparent:true, opacity:0.92 }));
+  seaMesh.receiveShadow = true;
+  scene.add(seaMesh);
+
+  // 天空装饰：远山云团（简单白球）
+  createClouds();
+
+  // 玩家船 + 中国球（出生在母港岛边海面）
+  ship = createShip();
+  ship.position.set(CN_HOME.x, 0, CN_HOME.z + 8.5);
+  scene.add(ship);
+
+  // 广州母港标记
+  createHomePort();
+
+  // 各国港口
+  COUNTRIES.forEach(c => createPort(c));
+
+  // 海域危险事件：漩涡 / 暗礁 / 浅滩
+  createHazards();
+
+  // 无人岛（宝箱 / 可殖民）
+  createIslands();
+
+  // 事件
+  window.addEventListener('resize', onResize);
+  window.addEventListener('keydown', e => { keys[e.code]=true; if(e.code==='KeyE') tryInteract(); });
+  window.addEventListener('keyup', e => { keys[e.code]=false; });
+
+  document.getElementById('startBtn').addEventListener('click', ()=>{
+    document.getElementById('overlay').classList.add('hidden');
+    started = true;
+    toast('🌊 从广州出发，沿海南下探索吧！');
+  });
+
+  clock = new THREE.Clock();
+  updateHUD();
+}
+
+/* ---------- 国旗绘制 ---------- */
+function drawFlag(ctx, code, w, h){
+  ctx.fillStyle = '#888'; ctx.fillRect(0,0,w,h);
+  const star=(x,y,r,color)=>{ ctx.fillStyle=color; ctx.beginPath(); for(let i=0;i<5;i++){ const a=-Math.PI/2+i*2*Math.PI/5; const a2=a+Math.PI/5; ctx.lineTo(x+Math.cos(a)*r,y+Math.sin(a)*r); ctx.lineTo(x+Math.cos(a2)*r*0.4,y+Math.sin(a2)*r*0.4);} ctx.closePath(); ctx.fill(); };
+  switch(code){
+    case 'cn': ctx.fillStyle='#de2910'; ctx.fillRect(0,0,w,h); star(w*0.18,h*0.25,w*0.12,'#ffde00'); star(w*0.32,h*0.13,w*0.05,'#ffde00'); star(w*0.38,h*0.25,w*0.05,'#ffde00'); star(w*0.38,h*0.40,w*0.05,'#ffde00'); star(w*0.30,h*0.50,w*0.05,'#ffde00'); break;
+    case 'vn': ctx.fillStyle='#da251d'; ctx.fillRect(0,0,w,h); star(w/2,h/2,w*0.18,'#ffff00'); break;
+    case 'kh': ctx.fillStyle='#032ea1'; ctx.fillRect(0,0,w,h*0.25); ctx.fillStyle='#e00025'; ctx.fillRect(0,h*0.25,w,h*0.5); ctx.fillStyle='#032ea1'; ctx.fillRect(0,h*0.75,w,h*0.25); ctx.fillStyle='#fff'; ctx.fillRect(w*0.42,h*0.38,w*0.16,h*0.24); break;
+    case 'th': ['#a51931','#fff','#2d2a4a','#fff','#a51931'].forEach((c,i)=>{ctx.fillStyle=c; ctx.fillRect(0,h*i/5,w,h/5);}); break;
+    case 'my': for(let i=0;i<14;i++){ctx.fillStyle=i%2?'#fff':'#cc0001'; ctx.fillRect(0,h*i/14,w,h/14);} ctx.fillStyle='#010066'; ctx.fillRect(0,0,w*0.45,h*0.57); star(w*0.18,h*0.28,w*0.12,'#ffcc00'); break;
+    case 'sg': ctx.fillStyle='#ef3340'; ctx.fillRect(0,0,w,h/2); ctx.fillStyle='#fff'; ctx.fillRect(0,h/2,w,h/2); ctx.fillStyle='#ef3340'; ctx.beginPath(); ctx.arc(w*0.16,h*0.25,w*0.12,0,7); ctx.fill(); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(w*0.20,h*0.25,w*0.10,0,7); ctx.fill(); break;
+    case 'id': ctx.fillStyle='#e70011'; ctx.fillRect(0,0,w,h/2); ctx.fillStyle='#fff'; ctx.fillRect(0,h/2,w,h/2); break;
+    case 'bn': ctx.fillStyle='#ffd900'; ctx.fillRect(0,0,w,h); ctx.strokeStyle='#000'; ctx.lineWidth=10; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(w,h); ctx.stroke(); ctx.strokeStyle='#fff'; ctx.lineWidth=6; ctx.beginPath(); ctx.moveTo(0,h); ctx.lineTo(w,0); ctx.stroke(); break;
+    case 'ph': ctx.fillStyle='#0038a8'; ctx.fillRect(0,0,w,h/2); ctx.fillStyle='#ce1126'; ctx.fillRect(0,h/2,w,h/2); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(w*0.4,0); ctx.lineTo(0,h); ctx.closePath(); ctx.fill(); star(w*0.13,h*0.5,w*0.07,'#fcd116'); break;
+    case 'mm': ctx.fillStyle='#fecb00'; ctx.fillRect(0,0,w,h/3); ctx.fillStyle='#34b233'; ctx.fillRect(0,h/3,w,h/3); ctx.fillStyle='#de2910'; ctx.fillRect(0,h*2/3,w,h/3); star(w*0.18,h*0.5,w*0.13,'#fff'); break;
+    case 'lk': ctx.fillStyle='#8d153a'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#f7b800'; ctx.fillRect(0,0,w*0.12,h); ctx.fillStyle='#00534e'; ctx.fillRect(w*0.12,0,w*0.08,h); ctx.fillStyle='#eb7400'; ctx.fillRect(w*0.2,0,w*0.08,h); ctx.fillStyle='#f7b800'; ctx.fillRect(w*0.28,0,w*0.72,h); break;
+    case 'in': ctx.fillStyle='#ff9933'; ctx.fillRect(0,0,w,h/3); ctx.fillStyle='#fff'; ctx.fillRect(0,h/3,w,h/3); ctx.fillStyle='#138808'; ctx.fillRect(0,h*2/3,w,h/3); ctx.strokeStyle='#06038d'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(w/2,h/2,w*0.08,0,7); ctx.stroke(); break;
+    case 'bd': ctx.fillStyle='#006a4e'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#f42a41'; ctx.beginPath(); ctx.arc(w*0.45,h/2,w*0.18,0,7); ctx.fill(); break;
+    case 'pk': ctx.fillStyle='#01411c'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#fff'; ctx.fillRect(0,0,w*0.25,h); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.arc(w*0.6,h*0.45,w*0.14,0,7); ctx.fill(); ctx.fillStyle='#01411c'; ctx.beginPath(); ctx.arc(w*0.65,h*0.42,w*0.12,0,7); ctx.fill(); break;
+    case 'ir': ctx.fillStyle='#239f40'; ctx.fillRect(0,0,w,h/3); ctx.fillStyle='#fff'; ctx.fillRect(0,h/3,w,h/3); ctx.fillStyle='#da0000'; ctx.fillRect(0,h*2/3,w,h/3); break;
+    case 'om': ctx.fillStyle='#fff'; ctx.fillRect(0,0,w,h/3); ctx.fillStyle='#db161b'; ctx.fillRect(0,h/3,w,h/3); ctx.fillStyle='#008000'; ctx.fillRect(0,h*2/3,w,h/3); ctx.fillStyle='#db161b'; ctx.fillRect(0,0,w*0.22,h); break;
+    case 'ye': ctx.fillStyle='#ce1126'; ctx.fillRect(0,0,w,h/3); ctx.fillStyle='#fff'; ctx.fillRect(0,h/3,w,h/3); ctx.fillStyle='#000'; ctx.fillRect(0,h*2/3,w,h/3); break;
+    case 'sa': ctx.fillStyle='#006c35'; ctx.fillRect(0,0,w,h); ctx.strokeStyle='#fff'; ctx.lineWidth=6; ctx.beginPath(); ctx.moveTo(w*0.25,h*0.6); ctx.lineTo(w*0.7,h*0.6); ctx.stroke(); ctx.fillStyle='#fff'; ctx.font='bold 22px serif'; ctx.fillText('☪',w*0.4,h*0.35); break;
+    case 'qa': ctx.fillStyle='#8a1538'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(w*0.3,0); for(let i=0;i<9;i++){ ctx.lineTo(w*0.22,h*(i+0.5)/9); ctx.lineTo(w*0.3,h*(i+1)/9);} ctx.lineTo(0,h); ctx.closePath(); ctx.fill(); break;
+    case 'kw': ctx.fillStyle='#007a3d'; ctx.fillRect(0,0,w,h/3); ctx.fillStyle='#fff'; ctx.fillRect(0,h/3,w,h/3); ctx.fillStyle='#ce1124'; ctx.fillRect(0,h*2/3,w,h/3); ctx.fillStyle='#000'; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(w*0.25,0); ctx.lineTo(w*0.25,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill(); break;
+    case 'bh': ctx.fillStyle='#ce1126'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#fff'; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(w*0.3,0); for(let i=0;i<5;i++){ ctx.lineTo(w*0.22,h*(i+0.5)/5); ctx.lineTo(w*0.3,h*(i+1)/5);} ctx.lineTo(0,h); ctx.closePath(); ctx.fill(); break;
+    case 'ae': ctx.fillStyle='#00732f'; ctx.fillRect(w*0.2,0,w*0.8,h/3); ctx.fillStyle='#fff'; ctx.fillRect(w*0.2,h/3,w*0.8,h/3); ctx.fillStyle='#000'; ctx.fillRect(w*0.2,h*2/3,w*0.8,h/3); ctx.fillStyle='#f00'; ctx.fillRect(0,0,w*0.2,h); break;
+    case 'so': ctx.fillStyle='#4189dd'; ctx.fillRect(0,0,w,h); star(w/2,h/2,w*0.16,'#fff'); break;
+    case 'ke': ctx.fillStyle='#000'; ctx.fillRect(0,0,w,h/3); ctx.fillStyle='#bb0000'; ctx.fillRect(0,h/3,w,h/3); ctx.fillStyle='#006600'; ctx.fillRect(0,h*2/3,w,h/3); ctx.fillStyle='#fff'; ctx.fillRect(0,h*0.31,w,h*0.06); ctx.fillRect(0,h*0.63,w,h*0.06); break;
+    case 'tz': ctx.fillStyle='#1eb53a'; ctx.fillRect(0,0,w,h); ctx.fillStyle='#00a3dd'; ctx.beginPath(); ctx.moveTo(w,0); ctx.lineTo(w,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill(); ctx.strokeStyle='#000'; ctx.lineWidth=18; ctx.beginPath(); ctx.moveTo(0,h); ctx.lineTo(w,0); ctx.stroke(); ctx.strokeStyle='#fcd116'; ctx.lineWidth=10; ctx.beginPath(); ctx.moveTo(0,h); ctx.lineTo(w,0); ctx.stroke(); break;
+    case 'mz': ctx.fillStyle='#007168'; ctx.fillRect(0,0,w,h*0.35); ctx.fillStyle='#000'; ctx.fillRect(0,h*0.35,w,h*0.3); ctx.fillStyle='#fce100'; ctx.fillRect(0,h*0.65,w,h*0.35); ctx.fillStyle='#d21034'; ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(w*0.3,0); ctx.lineTo(w*0.3,h); ctx.lineTo(0,h); ctx.closePath(); ctx.fill(); star(w*0.15,h*0.3,w*0.08,'#fce100'); break;
+  }
+}
+
+function makeFlagTexture(code){
+  const c = document.createElement('canvas'); c.width=256; c.height=160;
+  const ctx = c.getContext('2d');
+  drawFlag(ctx, code, 256, 160);
+  return new THREE.CanvasTexture(c);
+}
+
+/* ---------- 波兰球（无手脚，纯球+眼睛） ---------- */
+function createBall(code, radius=1.3, discovered=false){
+  const group = new THREE.Group();
+  const mat = discovered
+    ? new THREE.MeshStandardMaterial({ map:makeFlagTexture(code), roughness:0.85 })
+    : new THREE.MeshStandardMaterial({ color:0x9aa5ad, roughness:0.9 });
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(radius, 28, 22), mat);
+  ball.castShadow = true;
+  group.add(ball);
+
+  // 眼睛（白色眼眶 + 黑瞳孔），朝前
+  const eyeGeoW = new THREE.SphereGeometry(radius*0.16, 12, 10);
+  const eyeGeoB = new THREE.SphereGeometry(radius*0.08, 10, 8);
+  const white = new THREE.MeshStandardMaterial({ color:0xffffff });
+  const black = new THREE.MeshStandardMaterial({ color:0x111111 });
+  [-0.28, 0.28].forEach(dx=>{
+    const w = new THREE.Mesh(eyeGeoW, white);
+    w.position.set(dx*radius, radius*0.15, radius*0.92);
+    const b = new THREE.Mesh(eyeGeoB, black);
+    b.position.set(dx*radius, radius*0.15, radius*1.05);
+    group.add(w); group.add(b);
+  });
+  group.userData.ball = ball;
+  return group;
+}
+
+function setBallDiscovered(node){
+  const m = node.ball.material;
+  m.map = makeFlagTexture(node.country.id);
+  m.color.set(0xffffff);
+  m.needsUpdate = true;
+}
+
+/* ---------- 船 ---------- */
+function createShip(){
+  const g = new THREE.Group();
+  // 船体
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 4.2), new THREE.MeshStandardMaterial({ color:0x6b4226, roughness:0.8 }));
+  hull.position.y = 0.5; hull.castShadow = true;
+  g.add(hull);
+  // 船头
+  const bow = new THREE.Mesh(new THREE.ConeGeometry(1.1, 1.4, 4), new THREE.MeshStandardMaterial({ color:0x7a4e2e }));
+  bow.rotation.x = Math.PI/2; bow.rotation.y = Math.PI/4;
+  bow.position.set(0, 0.5, 2.6);
+  g.add(bow);
+  // 桅杆 + 帆
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,3.2), new THREE.MeshStandardMaterial({ color:0x5a3a20 }));
+  mast.position.y = 2.3; g.add(mast);
+  const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 2.2), new THREE.MeshStandardMaterial({ color:0xf5efe0, side:THREE.DoubleSide }));
+  sail.position.set(0, 2.4, 0.1); g.add(sail);
+  // 中国球立在船上
+  const china = createBall('cn', 0.9, true);
+  china.position.y = 1.7;
+  g.add(china);
+  g.userData.china = china;
+  return g;
+}
+
+/* ---------- 云 ---------- */
+function createClouds(){
+  const mat = new THREE.MeshStandardMaterial({ color:0xffffff, transparent:true, opacity:0.85 });
+  for(let i=0;i<14;i++){
+    const cl = new THREE.Group();
+    for(let j=0;j<3;j++){
+      const s = new THREE.Mesh(new THREE.SphereGeometry(2+Math.random()*2, 10, 8), mat);
+      s.position.set(j*2.5, Math.random(), Math.random()*1.5);
+      cl.add(s);
+    }
+    cl.position.set((Math.random()-0.5)*300, 35+Math.random()*15, (Math.random()-0.5)*300);
+    scene.add(cl);
+  }
+}
+
+/* ---------- 港口 ---------- */
+function createHomePort(){
+  const isl = new THREE.Mesh(new THREE.CylinderGeometry(6,7,1,24), new THREE.MeshStandardMaterial({ color:0xd9c28a }));
+  isl.position.set(CN_HOME.x, 0.2, CN_HOME.z);
+  scene.add(isl);
+  const ball = createBall('cn', 1.4, true);
+  ball.position.set(CN_HOME.x, 2.2, CN_HOME.z);
+  scene.add(ball);
+  portNodes.push({ country:{id:'home', name:'广州港（母港）', goods:null, desc:'大明商船始发港，可补给中国货物并升级船只。'}, group:ball, ball:ball.userData.ball, pos:new THREE.Vector3(CN_HOME.x,0,CN_HOME.z), isHome:true });
+}
+
+function createPort(c){
+  const p = lonLatToXZ(c.lon, c.lat);
+  const isl = new THREE.Mesh(new THREE.CylinderGeometry(4.5,5.5,1,20), new THREE.MeshStandardMaterial({ color:0x7aa85a }));
+  isl.position.set(p.x, 0.2, p.z);
+  scene.add(isl);
+  const ball = createBall(c.id, 1.3, false);
+  ball.position.set(p.x, 2.1, p.z);
+  scene.add(ball);
+  // 迷雾光柱（未发现时）
+  const fog = new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,8,16,1,true), new THREE.MeshBasicMaterial({ color:0xbfd4dd, transparent:true, opacity:0.25, side:THREE.DoubleSide }));
+  fog.position.set(p.x, 4, p.z);
+  scene.add(fog);
+  portNodes.push({ country:c, group:ball, ball:ball.userData.ball, pos:new THREE.Vector3(p.x,0,p.z), fog, isHome:false });
+}
+
+/* ======================= 海域危险事件 ======================= */
+function createHazardMesh(type){
+  const g = new THREE.Group();
+  if(type==='vortex'){
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(3.6, 28), new THREE.MeshBasicMaterial({ color:0x14324a, transparent:true, opacity:0.55, side:THREE.DoubleSide }));
+    disc.rotation.x = -Math.PI/2; disc.position.y = 0.05; g.add(disc);
+    [2.6, 1.7, 0.9].forEach((r,i)=>{
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.12, 8, 32), new THREE.MeshBasicMaterial({ color:0x0d2233, transparent:true, opacity:0.8 }));
+      ring.rotation.x = Math.PI/2; ring.position.y = 0.12 + i*0.03; g.add(ring);
+    });
+  } else if(type==='reef'){
+    const rockMat = new THREE.MeshStandardMaterial({ color:0x4a4a48, roughness:0.95 });
+    const rocks = [[0,0,1.5,0.9],[1.4,0.4,1.0,0.6],[-1.2,0.7,1.2,0.7],[-0.4,-1.3,0.8,0.5]];
+    rocks.forEach(([x,z,h,r])=>{
+      const rock = new THREE.Mesh(new THREE.ConeGeometry(r, h*2, 6), rockMat);
+      rock.position.set(x, h*0.6, z); rock.rotation.y = Math.random()*Math.PI; g.add(rock);
+    });
+  } else { // shoal 浅滩
+    const sand = new THREE.Mesh(new THREE.CircleGeometry(5.2, 32), new THREE.MeshBasicMaterial({ color:0xe8d08a, transparent:true, opacity:0.5, side:THREE.DoubleSide }));
+    sand.rotation.x = -Math.PI/2; sand.position.y = 0.06; g.add(sand);
+    [3.6, 2.2].forEach(r=>{
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.08, 8, 32), new THREE.MeshBasicMaterial({ color:0xf2e2ac, transparent:true, opacity:0.6 }));
+      ring.rotation.x = Math.PI/2; ring.position.y = 0.1; g.add(ring);
+    });
+  }
+  return g;
+}
+
+function randomHazardPos(){
+  const b = worldBounds();
+  for(let tries=0; tries<40; tries++){
+    const x = b.xMin + Math.random()*(b.xMax-b.xMin);
+    const z = b.zMin + Math.random()*(b.zMax-b.zMin);
+    const v = new THREE.Vector3(x,0,z);
+    let ok = true;
+    for(const n of portNodes){ if(v.distanceTo(n.pos) < 18){ ok=false; break; } }
+    if(ok) for(const h of hazards){ if(v.distanceTo(h.pos) < 14){ ok=false; break; } }
+    if(ok) return v;
+  }
+  return new THREE.Vector3(b.xMin+Math.random()*(b.xMax-b.xMin),0,b.zMin+Math.random()*(b.zMax-b.zMin));
+}
+
+function createHazards(){
+  Object.keys(HAZARD_COUNT).forEach(type=>{
+    for(let i=0;i<HAZARD_COUNT[type];i++){
+      const pos = randomHazardPos();
+      const group = createHazardMesh(type);
+      group.position.copy(pos);
+      scene.add(group);
+      hazards.push({ type, cfg:HAZARD_CFG[type], group, pos, radius:HAZARD_CFG[type].radius, cd:0 });
+    }
+  });
+}
+
+/* ======================= 无人岛与殖民系统 ======================= */
+function createIslandMesh(){
+  const g = new THREE.Group();
+  const isl = new THREE.Mesh(new THREE.CylinderGeometry(3.2,4,1,18), new THREE.MeshStandardMaterial({ color:0x86b565, roughness:0.9 }));
+  isl.position.y = 0.2; g.add(isl);
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.24,1,8), new THREE.MeshStandardMaterial({ color:0x6b4a2b }));
+  trunk.position.set(0.6,1.0,0.3); g.add(trunk);
+  const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.9,1.6,8), new THREE.MeshStandardMaterial({ color:0x3f7d3a }));
+  leaf.position.set(0.6,2.0,0.3); g.add(leaf);
+  return g;
+}
+
+function createChestMesh(){
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.1,0.7,0.7), new THREE.MeshStandardMaterial({ color:0x7a4a22, roughness:0.8 }));
+  box.position.y=0.45; g.add(box);
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(1.15,0.25,0.75), new THREE.MeshStandardMaterial({ color:0x9a6130 }));
+  lid.position.y=0.9; g.add(lid);
+  const lock = new THREE.Mesh(new THREE.BoxGeometry(0.18,0.22,0.08), new THREE.MeshStandardMaterial({ color:0xffd76a, metalness:0.4, roughness:0.3 }));
+  lock.position.set(0,0.6,0.38); g.add(lock);
+  return g;
+}
+
+function createFlagMesh(){
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,2.6,8), new THREE.MeshStandardMaterial({ color:0xdddddd }));
+  pole.position.y=1.3; g.add(pole);
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(1.3,0.8), new THREE.MeshStandardMaterial({ color:0xc8161e, side:THREE.DoubleSide }));
+  flag.position.set(0.7,2.1,0); g.add(flag);
+  return g;
+}
+
+function randomIslandPos(){
+  const b = worldBounds();
+  for(let t=0;t<50;t++){
+    const x = b.xMin + Math.random()*(b.xMax-b.xMin);
+    const z = b.zMin + Math.random()*(b.zMax-b.zMin);
+    const v = new THREE.Vector3(x,0,z);
+    let ok = true;
+    for(const n of portNodes){ if(v.distanceTo(n.pos)<16){ ok=false; break; } }
+    if(ok) for(const h of hazards){ if(v.distanceTo(h.pos)<10){ ok=false; break; } }
+    if(ok) for(const s of islands){ if(v.distanceTo(s.pos)<16){ ok=false; break; } }
+    if(ok) return v;
+  }
+  return new THREE.Vector3(b.xMin+Math.random()*(b.xMax-b.xMin),0,b.zMin+Math.random()*(b.zMax-b.zMin));
+}
+
+function createIslands(){
+  for(let i=0;i<ISLAND_COUNT;i++){
+    const pos = randomIslandPos();
+    const group = createIslandMesh();
+    group.position.copy(pos);
+    scene.add(group);
+    const hasChest = Math.random()<CHEST_CHANCE;
+    let chestMesh = null;
+    if(hasChest){
+      chestMesh = createChestMesh();
+      chestMesh.position.set(-1.2,0.4,0.8);
+      group.add(chestMesh);
+    }
+    islands.push({ id:'isl'+i, group, pos, colonized:false, flagMesh:null, chest:{ mesh:chestMesh, opened:false, hasChest } });
+  }
+}
+
+/* ======================= 海盗战斗系统 ======================= */
+function createPirateBall(color, radius){
+  const g = new THREE.Group();
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(radius, 24, 18), new THREE.MeshStandardMaterial({ color, roughness:0.85 }));
+  ball.castShadow = true; g.add(ball);
+  const eW = new THREE.SphereGeometry(radius*0.16, 10, 8);
+  const eB = new THREE.SphereGeometry(radius*0.08, 8, 6);
+  const wm = new THREE.MeshStandardMaterial({ color:0xffffff });
+  const bm = new THREE.MeshStandardMaterial({ color:0x111111 });
+  [-0.28, 0.28].forEach(dx=>{
+    const w = new THREE.Mesh(eW, wm); w.position.set(dx*radius, radius*0.15, radius*0.92);
+    const b = new THREE.Mesh(eB, bm); b.position.set(dx*radius, radius*0.15, radius*1.05);
+    g.add(w); g.add(b);
+  });
+  return g;
+}
+
+function makeHealthBar(width){
+  const grp = new THREE.Group();
+  const bg = new THREE.Mesh(new THREE.PlaneGeometry(width, 0.3), new THREE.MeshBasicMaterial({ color:0x222222, transparent:true, opacity:0.7, side:THREE.DoubleSide }));
+  const fill = new THREE.Mesh(new THREE.PlaneGeometry(width, 0.22), new THREE.MeshBasicMaterial({ color:0x3ddc64, side:THREE.DoubleSide }));
+  fill.position.z = 0.01;
+  grp.add(bg); grp.add(fill);
+  return { grp, fill, width };
+}
+
+function spawnPirate(){
+  const r = Math.random();
+  const key = r<0.6 ? 'pirate' : r<0.9 ? 'armored' : 'boss';
+  const cfg = PIRATE_TYPES[key];
+  const ang = Math.random()*Math.PI*2;
+  const dist = 45 + Math.random()*15;
+  const pos = new THREE.Vector3(ship.position.x + Math.sin(ang)*dist, 0, ship.position.z + Math.cos(ang)*dist);
+  clampToWorld(pos);
+  const radius = 1.3*cfg.scale;
+  const group = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(2.2*cfg.scale, 0.9, 4.2*cfg.scale), new THREE.MeshStandardMaterial({ color:0x111111, roughness:0.9 }));
+  hull.position.y = 0.5; group.add(hull);
+  const ball = createPirateBall(cfg.color, radius);
+  ball.position.y = 1.7; group.add(ball);
+  const bar = makeHealthBar(2.6*cfg.scale);
+  bar.grp.position.y = radius + 2.2;
+  group.add(bar.grp);
+  group.position.copy(pos);
+  scene.add(group);
+  pirates.push({
+    key, cfg, group, ball, hp:cfg.hp, maxHp:cfg.hp, dmg:cfg.dmg,
+    reward:cfg.reward, fireCd:2+Math.random()*2, bar,
+    speed: key==='pirate' ? 5 : key==='armored' ? 4 : 4.5
+  });
+  toast(`☠️ 遭遇${cfg.name}！按 J 开火反击`);
+}
+
+function nearestPirate(){
+  let best=null, bd=1e9;
+  pirates.forEach(p=>{ const d=p.group.position.distanceTo(ship.position); if(d<bd){ bd=d; best=p; } });
+  return best;
+}
+
+function fireProjectile(side, fromPos, targetPos, dmg, targetPirate){
+  const dir = targetPos.clone().sub(fromPos); dir.y=0; dir.normalize();
+  const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshBasicMaterial({ color: side==='player'?0xffe27a:0xff4444 }));
+  mesh.position.copy(fromPos); mesh.position.y = 1.4;
+  scene.add(mesh);
+  projectiles.push({ mesh, vel:dir.multiplyScalar(26), side, dmg, target:targetPirate, life:4 });
+}
+
+function updateBar(p){
+  const ratio = Math.max(0, p.hp/p.maxHp);
+  p.bar.fill.scale.x = ratio;
+  p.bar.fill.position.x = -(1-ratio)*p.bar.width/2;
+  p.bar.fill.material.color.set(ratio>0.5?0x3ddc64:ratio>0.25?0xffc93d:0xff5252);
+}
+
+function damagePirate(p, dmg){
+  p.hp -= dmg;
+  if(p.hp<=0) defeatPirate(p);
+}
+
+function defeatPirate(p){
+  const reward = p.cfg.reward[0] + Math.floor(Math.random()*(p.cfg.reward[1]-p.cfg.reward[0]));
+  player.gold += reward;
+  toast(`🏴‍☠️ 击沉${p.cfg.name}！缴获 ${reward} 金币`);
+  scene.remove(p.group);
+  pirates = pirates.filter(x=>x!==p);
+  updateHUD();
+}
+
+function damagePlayer(dmg){
+  if(invincible>0 || sunk) return;
+  player.hp = Math.max(0, player.hp-dmg);
+  flashHit();
+  if(player.hp<=0) sinkShip();
+  updateHUD();
+}
+
+function flashHit(){
+  const f = document.getElementById('hitFlash');
+  f.classList.add('on'); setTimeout(()=>f.classList.remove('on'), 220);
+}
+
+function sinkShip(reason){
+  sunk = true;
+  pirates.forEach(p=>scene.remove(p.group)); pirates = [];
+  projectiles.forEach(pr=>scene.remove(pr.mesh)); projectiles = [];
+  toast(reason || '🚢 沉船！你被过往商船救回广州港，货物与见闻都保留了下来。');
+  setTimeout(respawn, 1200);
+}
+
+function groundShip(){
+  sinkShip('🏖️ 搁浅！船在浅滩上动弹不得，被过往渔船救回广州港，货物与见闻都保留了下来。');
+}
+
+function updateHazards(dt){
+  hazards.forEach(h=>{
+    if(h.type==='vortex') h.group.rotation.y += dt*1.5;
+    if(sunk) return;
+    h.cd = Math.max(0, h.cd - dt);
+    const d = ship.position.distanceTo(h.pos);
+    if(h.type==='shoal'){
+      if(d < h.radius){ groundShip(); return; }
+    } else {
+      // 漩涡轻微吸力，把船往中心拉扯
+      if(h.type==='vortex' && d < h.radius*1.8 && d > 0.5){
+        const pull = h.pos.clone().sub(ship.position); pull.y=0; pull.normalize();
+        ship.position.add(pull.multiplyScalar(1.1*dt));
+      }
+      if(d < h.radius && h.cd<=0){
+        damagePlayer(h.cfg.dmg);
+        h.cd = h.cfg.cd;
+        toast(`⚠️ 撞上${h.cfg.name}，损失 ${h.cfg.dmg} 点生命！`);
+      }
+    }
+  });
+}
+
+function respawn(){
+  ship.position.set(CN_HOME.x, 0, CN_HOME.z+8.5);
+  vel = 0; heading = 0; keys = {};
+  ship.rotation.y = 0; ship.rotation.z = 0;
+  player.hp = player.maxHp;
+  invincible = 3; sunk = false;
+  encounterTimer = 20;
+  updateHUD();
+}
+
+function healPlayer(){
+  if(player.hp>=player.maxHp || !currentPort) return;
+  if(currentPort.isHome){
+    player.hp = player.maxHp;
+    toast('⛑️ 已在母港休整，生命值回满。');
+  } else {
+    if(player.gold<HEAL_COST){ toast('💰 金币不足，无法在此休整。'); return; }
+    player.gold -= HEAL_COST; player.hp = player.maxHp;
+    toast('⛑️ 已休整补给，生命值回满。');
+  }
+  renderPort(); updateHUD();
+}
+
+function buyWeapon(){
+  const next = player.weaponLevel+1;
+  if(next>=WEAPONS.length) return;
+  const w = WEAPONS[next];
+  if(player.gold<w.cost){ toast('💰 金币不足，无法购置武器。'); return; }
+  player.gold -= w.cost; player.weaponLevel = next;
+  toast(`🗡️ 更换为${w.name}，单发伤害 ${w.dmg}！`);
+  renderPort(); updateHUD();
+}
+
+function updateCombat(dt){
+  if(!sunk){
+    encounterTimer -= dt;
+    if(encounterTimer<=0 && pirates.length<3){
+      spawnPirate();
+      if(Math.random()<0.3 && pirates.length<3) spawnPirate();
+      encounterTimer = 25 + Math.random()*20;
+    }
+  }
+  if(invincible>0) invincible -= dt;
+  if(fireCd>0) fireCd -= dt;
+
+  // 玩家开火（J）
+  if(!sunk && keys['KeyJ'] && fireCd<=0 && pirates.length>0){
+    const p = nearestPirate();
+    if(p){ fireProjectile('player', ship.position, p.group.position, WEAPONS[player.weaponLevel].dmg, p); fireCd = 0.55; }
+  }
+
+  // 海盗 AI
+  pirates.forEach(p=>{
+    const toShip = ship.position.clone().sub(p.group.position); toShip.y=0;
+    const d = toShip.length();
+    const dir = toShip.clone().normalize();
+    if(d>22) p.group.position.add(dir.multiplyScalar(p.speed*dt));
+    else if(d<14) p.group.position.add(dir.multiplyScalar(-p.speed*0.6*dt));
+    clampToWorld(p.group.position);
+    p.group.lookAt(ship.position.x, p.group.position.y, ship.position.z);
+    p.fireCd -= dt;
+    if(p.fireCd<=0 && !sunk){
+      fireProjectile('pirate', p.group.position, ship.position, p.dmg, null);
+      p.fireCd = 2.5 + Math.random()*1.5;
+    }
+    p.bar.grp.lookAt(camera.position);
+    updateBar(p);
+  });
+
+  // 炮弹推进与碰撞
+  for(let i=projectiles.length-1;i>=0;i--){
+    const pr = projectiles[i];
+    pr.mesh.position.add(pr.vel.clone().multiplyScalar(dt));
+    pr.life -= dt;
+    let hit = false;
+    if(pr.side==='player'){
+      if(pr.target && pr.target.group.parent){
+        if(pr.mesh.position.distanceTo(pr.target.group.position) < 2.8){ damagePirate(pr.target, pr.dmg); hit=true; }
+      }
+    } else {
+      if(!sunk && pr.mesh.position.distanceTo(ship.position) < 2.3){ damagePlayer(pr.dmg); hit=true; }
+    }
+    if(hit || pr.life<=0){ scene.remove(pr.mesh); projectiles.splice(i,1); }
+  }
+}
+
+/* ======================= 游戏循环 ======================= */
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const t = clock.elapsedTime;
+
+  // 海面波浪
+  const pos = seaMesh.geometry.attributes.position;
+  for(let i=0;i<pos.count;i++){
+    const x = pos.getX(i), z = pos.getZ(i);
+    pos.setY(i, Math.sin(x*0.08 + t*1.2)*0.35 + Math.cos(z*0.07 + t*0.9)*0.35);
+  }
+  pos.needsUpdate = true;
+
+  if(started && !panelOpen()){
+    if(!sunk) updateShip(dt);
+    updateCombat(dt);
+    updateHazards(dt);
+  }
+
+  // 国家球缓慢浮动 + 面向玩家
+  portNodes.forEach(n=>{
+    n.group.position.y = (n.isHome?2.2:2.1) + Math.sin(t*1.5 + n.pos.x)*0.12;
+    if(ship) n.group.lookAt(ship.position.x, n.group.position.y, ship.position.z);
+    if(n.fog) n.fog.rotation.y = t*0.2;
+  });
+  if(ship) ship.userData.china.lookAt(ship.position.x+Math.sin(heading)*5, ship.userData.china.position.y, ship.position.z+Math.cos(heading)*5);
+
+  // 相机跟随
+  if(ship){
+    const camOff = new THREE.Vector3(Math.sin(heading)*13, 13, Math.cos(heading)*13);
+    camera.position.lerp(ship.position.clone().add(camOff), 0.08);
+    camera.lookAt(ship.position.x, 1, ship.position.z);
+  }
+
+  // 发现检测
+  if(started){
+    portNodes.forEach(n=>{
+      if(n.isHome) return;
+      if(!player.discovered[n.country.id]){
+        const d = ship.position.distanceTo(n.pos);
+        if(d < 20){
+          player.discovered[n.country.id] = true;
+          setBallDiscovered(n);
+          if(n.fog){ scene.remove(n.fog); n.fog=null; }
+          toast(`🧭 发现新港口：${n.country.name}！`);
+          updateHUD();
+        }
+      }
+    });
+    updateNearPrompt();
+  }
+
+  renderer.render(scene, camera);
+  drawMinimap();
+}
+
+function worldBounds(){
+  return {
+    xMin: lonLatToXZ(WORLD.minLon, 0).x - 20,
+    xMax: lonLatToXZ(WORLD.maxLon, 0).x + 20,
+    zMin: lonLatToXZ(0, WORLD.maxLat).z - 20,
+    zMax: lonLatToXZ(0, WORLD.minLat).z + 20
+  };
+}
+
+function clampToWorld(v){
+  const b = worldBounds();
+  v.x = Math.max(b.xMin, Math.min(b.xMax, v.x));
+  v.z = Math.max(b.zMin, Math.min(b.zMax, v.z));
+  return v;
+}
+
+function updateShip(dt){
+  const maxSpeed = 6 + player.speedLevel*1.6;
+  if(keys['KeyW']||keys['ArrowUp']) vel += 14*dt;
+  else if(keys['KeyS']||keys['ArrowDown']) vel -= 10*dt;
+  else vel *= 0.96;
+  vel = Math.max(-3, Math.min(maxSpeed, vel));
+
+  if(keys['KeyA']||keys['ArrowLeft']) heading += 1.8*dt*(vel>=0?1:-1);
+  if(keys['KeyD']||keys['ArrowRight']) heading -= 1.8*dt*(vel>=0?1:-1);
+
+  ship.position.x += Math.sin(heading)*vel*dt;
+  ship.position.z += Math.cos(heading)*vel*dt;
+  ship.rotation.y = heading;
+  ship.position.y = Math.sin(clock.elapsedTime*2)*0.15;
+  // 船体侧倾
+  ship.rotation.z = (keys['KeyA']?0.15:0) - (keys['KeyD']?0.15:0);
+
+  // 边界（按世界经纬度范围映射，避免挡住西侧港口）
+  clampToWorld(ship.position);
+}
+
+/* ======================= 交互 ======================= */
+function panelOpen(){
+  return !document.getElementById('portPanel').classList.contains('hidden')
+      || !document.getElementById('loreModal').classList.contains('hidden');
+}
+
+function nearestPort(){
+  let best=null, bd=1e9;
+  portNodes.forEach(n=>{
+    const d = ship.position.distanceTo(n.pos);
+    if(d<bd){ bd=d; best=n; }
+  });
+  return bd<9 ? best : null;
+}
+
+function nearestIsland(){
+  let best=null, bd=1e9;
+  islands.forEach(s=>{
+    const d = ship.position.distanceTo(s.pos);
+    if(d<bd){ bd=d; best=s; }
+  });
+  return bd<9 ? best : null;
+}
+
+function islandName(s){ return s.colonized ? `我的殖民地 · 小岛${parseInt(s.id.slice(3))+1}` : '无名小岛'; }
+
+function updateNearPrompt(){
+  const p = nearestPort();
+  const el = document.getElementById('nearPrompt');
+  if(p && !panelOpen()){
+    currentPort = p; currentIsland = null;
+    el.style.display='block';
+    el.innerHTML = `靠近 <b>${p.country.name}</b> — 按 <b>E</b> 靠港`;
+  } else {
+    const s = nearestIsland();
+    if(s && !panelOpen()){
+      currentIsland = s; currentPort = null;
+      el.style.display='block';
+      el.innerHTML = s.colonized
+        ? `你的殖民地 <b>${islandName(s)}</b> — 按 <b>E</b> 登岛`
+        : `发现一座<b>无人岛</b> — 按 <b>E</b> 登岛探查`;
+    } else {
+      el.style.display='none';
+      if(!p) currentPort=null;
+      if(!s) currentIsland=null;
+    }
+  }
+}
+
+function tryInteract(){
+  if(!started || panelOpen()) return;
+  const p = nearestPort();
+  if(p){ openPort(p); return; }
+  const s = nearestIsland();
+  if(s) openIsland(s);
+}
+
+/* ---------- 港口面板 ---------- */
+function openPort(node){
+  currentPort = node;
+  const c = node.country;
+  player.visited[c.id] = true;
+  document.getElementById('pName').textContent = (node.isHome?'🏠 ':'') + c.name;
+  document.getElementById('pDesc').textContent = c.desc;
+  renderPort();
+  document.getElementById('portPanel').classList.remove('hidden');
+}
+
+function relLevel(cid){ return player.relation[cid]||0; }
+
+function renderPort(){
+  const c = currentPort.country;
+  const isHome = !!currentPort.isHome;
+  const rel = relLevel(c.id);
+  document.getElementById('pRel').textContent = REL_NAMES[rel] + ' ' + '⭐'.repeat(rel);
+
+  const buyList = document.getElementById('buyList');
+  const sellList = document.getElementById('sellList');
+  buyList.innerHTML=''; sellList.innerHTML='';
+
+  // 买入区
+  if(isHome){
+    // 母港：补给中国货
+    CN_GOODS.forEach(g=>{
+      const price = g.price;
+      buyList.appendChild(makeItem(`${g.emoji} ${g.name}`, `进价 ${price} 金币`, `买入`, ()=>buyGood(g.g, g.name, g.emoji, price), cargoFull() || player.gold<price));
+    });
+  } else if(c.goods){
+    const g = c.goods;
+    const discount = 1 - rel*0.1;
+    const price = Math.round(g.price*discount);
+    buyList.appendChild(makeItem(`${g.emoji} ${g.name}`, `本地价 ${price} 金币`, `买入`, ()=>buyGood(g.g, g.name, g.emoji, price), cargoFull() || player.gold<price));
+  }
+
+  // 卖出区：船上货物
+  const entries = Object.entries(player.cargo).filter(([k,v])=>v>0);
+  if(entries.length===0){
+    sellList.innerHTML = '<div class="empty">船上没有可出售的货物。</div>';
+  } else {
+    entries.forEach(([gid,qty])=>{
+      const info = findGood(gid);
+      const isCN = !!CN_GOODS.find(x=>x.g===gid);
+      let sellPrice;
+      if(currentPort.isHome){
+        // 母港：高价收购海外特产；中国货折价回收（防止低买高卖套利）
+        sellPrice = isCN ? Math.round(info.price*0.8) : Math.round(info.price*1.35);
+      } else {
+        // 海外港：中国货加价出售；本地特产在本地折价回收（防止同港套利）
+        sellPrice = isCN
+          ? Math.round(info.price*1.4*(1+rel*0.05))
+          : Math.round(info.price*0.8);
+      }
+      sellList.appendChild(makeItem(`${info.emoji} ${info.name} ×${qty}`, `售价 ${sellPrice} 金币`, `卖出`, ()=>sellGood(gid, info.name, sellPrice, isCN)));
+    });
+  }
+
+  // 额外按钮：文化交流 / 升级 / 军备
+  const extra = document.getElementById('extraBtns');
+  extra.innerHTML='';
+  if(!isHome){
+    if(rel<3){
+      const btn = document.createElement('button');
+      btn.className='gold';
+      btn.textContent = `🎁 文化交流（100 金币）`;
+      btn.onclick = culturalExchange;
+      if(player.gold<100) btn.disabled=true;
+      extra.appendChild(btn);
+    } else {
+      extra.innerHTML += '<div class="empty">🤝 已是亲密关系，享受最优惠的贸易条件。</div>';
+    }
+  } else {
+    // 母港升级
+    const cargoMaxed = player.cargoMax >= CARGO_MAX;
+    const speedMaxed = player.speedLevel >= SPEED_MAX;
+    addUpgrade(extra, '📦 扩建货舱', cargoMaxed ? '货舱已达最大容量' : `当前 ${player.cargoMax} 格 → 下一级 ${nextCargo()}`, upgradeCargo, upgradeCargoCost(), cargoMaxed);
+    addUpgrade(extra, '⛵ 强化帆装', speedMaxed ? '帆装已达最强等级' : `当前航速等级 ${player.speedLevel} → 下一级 ${player.speedLevel+1}`, upgradeSpeed, upgradeSpeedCost(), speedMaxed);
+    // 军备武器
+    const curW = WEAPONS[player.weaponLevel];
+    const wMaxed = player.weaponLevel>=WEAPONS.length-1;
+    if(wMaxed){
+      addUpgrade(extra, '🗡️ 军备武器', `${curW.name}（伤害 ${curW.dmg}）· 已是最强武器`, buyWeapon, 0, true);
+    } else {
+      const nw = WEAPONS[player.weaponLevel+1];
+      addUpgrade(extra, '🗡️ 军备武器', `${curW.name}（伤害 ${curW.dmg}）→ ${nw.name}（伤害 ${nw.dmg}）`, buyWeapon, nw.cost, false);
+    }
+    // 购置殖民地旗帜
+    const flagBtn = document.createElement('button'); flagBtn.className='gold';
+    flagBtn.textContent = `🚩 购置殖民地旗帜（${FLAG_COST} 金币）· 持有 ${player.flags} 面`;
+    flagBtn.disabled = player.gold<FLAG_COST;
+    flagBtn.onclick = buyFlag;
+    extra.appendChild(flagBtn);
+  }
+
+  // 回血：母港免费；交往过的海外港付费；陌生港口不可休整
+  if(player.hp<player.maxHp){
+    const healBtn = document.createElement('button');
+    healBtn.className='gold';
+    if(isHome){
+      healBtn.textContent='⛑️ 休整回满（免费）';
+      healBtn.onclick=healPlayer;
+    } else if(rel>0){
+      healBtn.textContent=`⛑️ 休整回满（${HEAL_COST} 金币）`;
+      healBtn.disabled = player.gold<HEAL_COST;
+      healBtn.onclick=healPlayer;
+    } else {
+      healBtn.textContent='⛑️ 尚未交往，无法在此休整';
+      healBtn.disabled=true;
+    }
+    extra.appendChild(healBtn);
+  }
+  updateHUD();
+}
+
+function makeItem(title, priceLabel, btnText, onClick, disabled){
+  const div = document.createElement('div'); div.className='item';
+  const info = document.createElement('div'); info.className='info';
+  info.innerHTML = `<span>${title}</span> <span class="price">${priceLabel}</span>`;
+  const btn = document.createElement('button'); btn.textContent=btnText; btn.disabled=!!disabled; btn.onclick=onClick;
+  div.appendChild(info); div.appendChild(btn);
+  return div;
+}
+
+function findGood(gid){
+  const all = [...CN_GOODS, ...COUNTRIES.map(c=>c.goods).filter(Boolean).map(g=>({g:g.g,name:g.name,emoji:g.emoji,price:g.price}))];
+  return all.find(x=>x.g===gid) || { name:gid, emoji:'📦', price:50 };
+}
+
+function cargoCount(){ return Object.values(player.cargo).reduce((a,b)=>a+b,0); }
+function cargoFull(){ return cargoCount()>=player.cargoMax; }
+
+function refreshPanel(){
+  if(currentIsland) renderIsland();
+  else if(currentPort) renderPort();
+}
+
+function buyGood(gid, name, emoji, price){
+  if(player.gold<price){ toast('💰 金币不足！'); return; }
+  if(cargoFull()){ toast('📦 货舱已满！'); return; }
+  player.gold -= price;
+  player.cargo[gid] = (player.cargo[gid]||0)+1;
+  toast(`买入 ${emoji} ${name}`);
+  refreshPanel();
+}
+
+function sellGood(gid, name, price, isCN){
+  player.gold += price;
+  player.cargo[gid] -= 1;
+  if(player.cargo[gid]<=0) delete player.cargo[gid];
+  toast(`卖出 ${name}，+${price} 金币`);
+  refreshPanel();
+  if(isCN && CN_LORE[gid]) showLore(gid);
+}
+
+function showLore(gid){
+  const lore = CN_LORE[gid];
+  document.getElementById('loreTitle').textContent = lore.title;
+  document.getElementById('loreOrigin').textContent = lore.origin;
+  document.getElementById('loreCraft').textContent = lore.craft;
+  document.getElementById('loreModal').classList.remove('hidden');
+}
+
+function closeLore(){
+  document.getElementById('loreModal').classList.add('hidden');
+}
+
+function culturalExchange(){
+  const c = currentPort.country;
+  if(player.gold<100) return;
+  player.gold -= 100;
+  player.relation[c.id] = Math.min(3, relLevel(c.id)+1);
+  toast(`🤝 与 ${c.name} 完成文化交流，关系提升为「${REL_NAMES[player.relation[c.id]]}」`);
+  checkFriendVictory();
+  renderPort();
+}
+
+/* ---------- 无人岛 / 殖民地面板 ---------- */
+function openIsland(s){
+  currentIsland = s; currentPort = null;
+  document.getElementById('pName').textContent = '🏝️ ' + islandName(s);
+  document.getElementById('pDesc').textContent = s.colonized
+    ? '你的海外殖民地。岛上作坊可半价补给中国货物，也可在此休整。'
+    : '一座无人荒岛，也许藏着前人留下的宝箱。插上殖民地旗帜即可将它据为己有。';
+  document.getElementById('pRel').textContent = s.colonized ? '🏴 已殖民' : '⛺ 无人管辖';
+  renderIsland();
+  document.getElementById('portPanel').classList.remove('hidden');
+}
+
+function renderIsland(){
+  const s = currentIsland;
+  const buyList = document.getElementById('buyList');
+  const sellList = document.getElementById('sellList');
+  buyList.innerHTML=''; sellList.innerHTML='';
+  const extra = document.getElementById('extraBtns');
+  extra.innerHTML='';
+
+  if(s.colonized){
+    // 殖民地作坊：半价补给中国货
+    CN_GOODS.forEach(g=>{
+      const price = Math.round(g.price*0.5);
+      buyList.appendChild(makeItem(`${g.emoji} ${g.name}`, `殖民地半价 ${price} 金币`, '补给', ()=>buyGood(g.g, g.name, g.emoji, price), cargoFull() || player.gold<price));
+    });
+  } else {
+    buyList.innerHTML = '<div class="empty">荒岛没有可供交易的货物。</div>';
+  }
+  sellList.innerHTML = '<div class="empty">殖民地不收购船上货物。</div>';
+
+  // 宝箱
+  if(s.chest.hasChest && !s.chest.opened){
+    const b = document.createElement('button'); b.className='gold';
+    b.textContent='🎁 开启宝箱'; b.onclick=()=>openChest(s);
+    extra.appendChild(b);
+  }
+
+  if(!s.colonized){
+    const b = document.createElement('button'); b.className='gold';
+    b.textContent = player.flags>0 ? '🚩 插旗殖民（消耗 1 面旗）' : '🚩 插旗殖民（需旗帜）';
+    b.disabled = player.flags<1;
+    b.onclick=()=>colonize(s);
+    extra.appendChild(b);
+    if(player.flags<1){
+      const d = document.createElement('div'); d.className='empty';
+      d.textContent='旗帜可在广州母港购置。';
+      extra.appendChild(d);
+    }
+  } else if(player.hp<player.maxHp){
+    const b = document.createElement('button'); b.className='gold';
+    b.textContent='⛑️ 据点休整回满（免费）'; b.onclick=()=>islandHeal();
+    extra.appendChild(b);
+  }
+  updateHUD();
+}
+
+function openChest(s){
+  if(!s.chest.hasChest || s.chest.opened) return;
+  s.chest.opened = true;
+  if(s.chest.mesh) s.group.remove(s.chest.mesh);
+  const rewards = [];
+  const gold = 60 + Math.floor(Math.random()*101);
+  player.gold += gold;
+  rewards.push(`💰 +${gold} 金币`);
+  const pool = [...CN_GOODS, ...COUNTRIES.map(c=>c.goods).filter(Boolean)];
+  const n = 1 + Math.floor(Math.random()*2);
+  for(let i=0;i<n;i++){
+    if(cargoFull()) break;
+    const g = pool[Math.floor(Math.random()*pool.length)];
+    player.cargo[g.g] = (player.cargo[g.g]||0)+1;
+    rewards.push(`${g.emoji} ${g.name} ×1`);
+  }
+  toast('🎁 开启宝箱：' + rewards.join('、'));
+  renderIsland(); updateHUD();
+}
+
+function colonize(s){
+  if(s.colonized) return;
+  if(player.flags<1){ toast('🚩 需要殖民地旗帜，可在母港购置。'); return; }
+  player.flags -= 1;
+  s.colonized = true;
+  s.flagMesh = createFlagMesh();
+  s.flagMesh.position.set(1.4,0.6,-0.6);
+  s.group.add(s.flagMesh);
+  toast(`🚩 已将 ${islandName(s)} 划为你的殖民地！`);
+  renderIsland(); updateHUD();
+}
+
+function islandHeal(){
+  if(player.hp>=player.maxHp) return;
+  player.hp = player.maxHp;
+  toast('⛑️ 已在殖民地休整，生命值回满。');
+  renderIsland(); updateHUD();
+}
+
+function buyFlag(){
+  if(player.gold<FLAG_COST){ toast('💰 金币不足，无法购置旗帜。'); return; }
+  player.gold -= FLAG_COST;
+  player.flags += 1;
+  toast('🚩 购置一面殖民地旗帜，可用于殖民无人岛。');
+  renderPort(); updateHUD();
+}
+
+/* ---------- 升级（含封顶） ---------- */
+const CARGO_MAX = 32, SPEED_MAX = 4;
+function nextCargo(){ return player.cargoMax + (player.cargoMax<16?6:8); }
+function upgradeCargoCost(){ return 150 + player.cargoMax*15; }
+function upgradeSpeedCost(){ return 120 + player.speedLevel*100; }
+
+function addUpgrade(parent, title, desc, fn, cost, maxed){
+  const div = document.createElement('div'); div.className='upgrade';
+  const left = document.createElement('div');
+  left.innerHTML = `<div class="t">${title}</div><div class="d">${desc}</div>`;
+  const btn = document.createElement('button'); btn.className='gold';
+  if(maxed){ btn.textContent='已满级'; btn.disabled=true; }
+  else { btn.textContent=`升级 (${cost} 金币)`; btn.disabled = player.gold<cost; }
+  btn.onclick = ()=>{
+    if(maxed || player.gold<cost) return;
+    player.gold -= cost; fn(); renderPort();
+  };
+  div.appendChild(left); div.appendChild(btn);
+  parent.appendChild(div);
+}
+
+function upgradeCargo(){ if(player.cargoMax<CARGO_MAX){ player.cargoMax = nextCargo(); toast('📦 货舱扩建完成！'); } }
+function upgradeSpeed(){ if(player.speedLevel<SPEED_MAX){ player.speedLevel++; toast('⛵ 帆装强化，航速提升！'); } }
+
+/* ---------- HUD / 小地图 ---------- */
+function updateHUD(){
+  document.getElementById('hudGold').textContent = player.gold;
+  document.getElementById('hudCargo').textContent = `${cargoCount()}/${player.cargoMax}`;
+  document.getElementById('hudSpeed').textContent = (1 + player.speedLevel*0.3).toFixed(1);
+  const hpEl = document.getElementById('hudHp');
+  hpEl.textContent = player.hp;
+  hpEl.style.color = player.hp<=30 ? '#ff6b6b' : '#ffd76a';
+  document.getElementById('hudWeapon').textContent = WEAPONS[player.weaponLevel].name;
+  const found = Object.keys(player.discovered).length;
+  const friend = Object.values(player.relation).filter(v=>v>0).length;
+  document.getElementById('hudFound').textContent = found;
+  document.getElementById('hudFriend').textContent = friend;
+  document.getElementById('hudFlags').textContent = player.flags;
+}
+
+function drawMinimap(){
+  const mm = document.getElementById('minimap');
+  const ctx = mm.getContext('2d');
+  const W=mm.width, H=mm.height;
+  ctx.clearRect(0,0,W,H);
+  const mx = lon => (lon-WORLD.minLon)/(WORLD.maxLon-WORLD.minLon)*W;
+  const my = lat => (WORLD.maxLat-lat)/(WORLD.maxLat-WORLD.minLat)*H;
+
+  // 母港
+  ctx.fillStyle='#ffd76a';
+  ctx.beginPath(); ctx.arc(mx(113.3), my(23.1), 4, 0, 7); ctx.fill();
+
+  COUNTRIES.forEach(c=>{
+    const d = player.discovered[c.id];
+    ctx.fillStyle = d ? (player.relation[c.id]?'#7CFC9a':'#9fe0ff') : '#4a6a78';
+    ctx.beginPath(); ctx.arc(mx(c.lon), my(c.lat), d?3.5:2.5, 0, 7); ctx.fill();
+  });
+
+  // 海盗（红点）
+  pirates.forEach(p=>{
+    const plon = 100 + p.group.position.x/SCALE;
+    const plat = 25 - p.group.position.z/SCALE;
+    ctx.fillStyle = '#ff4444';
+    ctx.beginPath(); ctx.arc(mx(plon), my(plat), 3.5, 0, 7); ctx.fill();
+  });
+
+  // 无人岛：未殖民灰点 / 殖民地金点（海域危险不在地图上标注）
+  islands.forEach(s=>{
+    const plon = 100 + s.pos.x/SCALE;
+    const plat = 25 - s.pos.z/SCALE;
+    ctx.fillStyle = s.colonized ? '#ffd76a' : '#6f8894';
+    ctx.beginPath(); ctx.arc(mx(plon), my(plat), s.colonized?3.5:2.5, 0, 7); ctx.fill();
+  });
+
+  // 玩家（箭头朝向航行方向：屏幕右=东，下=南）
+  if(ship){
+    const plon = 100 + ship.position.x/SCALE;
+    const plat = 25 - ship.position.z/SCALE;
+    const fx = Math.sin(heading), fy = Math.cos(heading);
+    ctx.fillStyle='#fff';
+    ctx.save();
+    ctx.translate(mx(plon), my(plat));
+    ctx.rotate(Math.atan2(fx, fy));
+    ctx.beginPath(); ctx.moveTo(0,6); ctx.lineTo(4,-5); ctx.lineTo(-4,-5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+}
+
+/* ---------- 胜利提示 ---------- */
+function checkFriendVictory(){
+  const friend = Object.values(player.relation).filter(v=>v>0).length;
+  if(friend>=12){
+    toast('🏆 你已与半数以上国家建立友好关系，海上丝绸之路欣欣向荣！');
+  }
+}
+
+/* ---------- 工具 ---------- */
+function toast(msg){
+  const box = document.getElementById('toast');
+  const el = document.createElement('div'); el.className='tmsg'; el.textContent=msg;
+  box.appendChild(el);
+  setTimeout(()=>el.remove(), 3000);
+}
+
+function onResize(){
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+}
+
+document.getElementById('closePort').addEventListener('click', ()=>{
+  document.getElementById('portPanel').classList.add('hidden');
+  currentPort = null; currentIsland = null;
+  updateHUD();
+});
+
+document.getElementById('closeLore').addEventListener('click', closeLore);
+</script>
+</body>
+</html>
